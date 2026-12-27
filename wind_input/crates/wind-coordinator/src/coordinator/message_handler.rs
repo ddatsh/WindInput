@@ -910,6 +910,11 @@ impl MessageHandler for Coordinator {
         // 只看 preedit 显示模式，别叠 `[input.caret]` 的逐模式开关：默认 app_inline 下那些开关
         // 会全部失效，且这是全局出口，会改写所有路径的 preedit 形态。开关在 `enter_*` 里各自
         // 决定发什么（见 `enter_add_word_mode`）。
+        //
+        // 盲打未满码：编码一律不显示，与 preedit 归谁无关，见 `blind_typing`。
+        if self.blind_partial(&self.state.lock().unwrap_or_else(|e| e.into_inner())) {
+            return true;
+        }
         !self.preedit_in_app_effective()
     }
 
