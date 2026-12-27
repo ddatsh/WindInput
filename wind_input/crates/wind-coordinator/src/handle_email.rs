@@ -17,7 +17,7 @@ use crate::pipeline::{ModeKind, Rewind, RewindOrigin};
 use crate::preedit_cursor;
 use tracing::debug;
 use wind_bridge::handler::{KeyAction, KeyEventData};
-use wind_ipc::protocol::MOD_SHIFT;
+use wind_ipc::protocol::{MOD_SHIFT, MOD_SHORTCUT};
 use wind_keys::keymap;
 
 /// 用户名与后缀的分隔符。
@@ -198,5 +198,64 @@ impl Coordinator {
                 }
             }
         }
+    }
+
+    /// 码表方案里，字面缓冲能否当邮箱用户名攒着（[`Self::email_username_digit`] 的开关闸门）。
+    ///
+    /// 三个条件缺一不可：
+    /// - `input.email.enabled`：功能归属，关着时一切照旧；
+    /// - 当前引擎是纯码表：拼音的空码（`v`）不是用户名，数字仍按 `keys.overflow.number_key` 走；
+    /// - `clear_on_empty_max` 关着：开着时满码空码当场清空，缓冲攒不出用户名，数字没有改道的理由。
+    pub(crate) fn email_literal_digits_allowed(&self) -> bool {
+        let email_on = self.rt().config.input.email.enabled;
+        if !email_on {
+            return false;
+        }
+        if self.engine_mgr.current_engine_type() != Some(wind_engine::EngineType::CodeTable) {
+            return false;
+        }
+        !self.engine_mgr.codetable_settings().clear_on_empty_max
+    }
+
+    /// 数字键进码表缓冲（邮箱用户名的一部分）。
+    ///
+    /// 码表里「缓冲非空、一条候选都没有」本是打错的死码；`clear_on_empty_max` 关着时它一直
+    /// 留着不散——这正是 `@` 触发前的用户名（见 [`Self::email_literal_digits_allowed`]）。
+    /// 此时数字键没有候选可选，按空码策略只会被吞掉（`keys.overflow.number_key` 默认 ignore），
+    /// `zhangthe9@…` 里的 `9` 就没了。这里把它当字面文本插进缓冲，候选照旧为空
+    /// （`buffer_has_literal_symbol` 认得数字），`@` 一到整串带进邮箱模式。
+    ///
+    /// 满码长以内有候选时不接管：那时数字是选词键 / 溢出策略的既有领域。缓冲超过满码长则例外
+    /// ——这串本就不可能是编码（顶码没顶掉它、或方案关了顶码），前缀补全候选不值得让数字让位。
+    ///
+    /// Shift+数字是符号（`!@#`）、Ctrl/Alt 组合不是字符输入，一概不进。
+    pub(crate) fn email_username_digit(
+        &self,
+        state: &mut State,
+        data: &KeyEventData,
+    ) -> Option<KeyAction> {
+        if data.modifiers & (MOD_SHORTCUT | MOD_SHIFT) != 0
+            || !(keymap::VK_0..=keymap::VK_9).contains(&data.key_code)
+        {
+            return None;
+        }
+        if state.input_buffer.is_empty() || !state.committed_text.is_empty() {
+            return None;
+        }
+        let code_len = self.engine_mgr.active_full_code_length();
+        let beyond_code = code_len > 0 && state.input_buffer.chars().count() > code_len;
+        if !state.candidates.is_empty() && !beyond_code {
+            return None;
+        }
+        if !Self::looks_like_email_user(&state.input_buffer) || !self.email_literal_digits_allowed()
+        {
+            return None;
+        }
+        // 通配组码不是字面文本：数字不能插进一个还在查词库的通配串。
+        if self.wildcard_pattern_of(state).is_some() {
+            return None;
+        }
+        let ch = (b'0' + (data.key_code - keymap::VK_0) as u8) as char;
+        Some(self.accumulate_code_char(state, ch, ch))
     }
 }

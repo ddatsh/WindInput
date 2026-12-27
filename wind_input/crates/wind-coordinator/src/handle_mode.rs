@@ -867,9 +867,12 @@ impl Coordinator {
 
     /// 缓冲是否像邮箱用户名：非空，首字符是 ASCII 字母或数字，其余只含字母、数字与 `._-`。
     ///
+    /// 两个消费点：快捷输入转交邮箱（`mix_email_handoff`）与此处；码表流的
+    /// `handle_email::email_username_digit` 同用这一份判据。
+    ///
     /// 刻意比 RFC 的 local-part 窄：快捷输入的缓冲同时是算式与字面输入的载体，收进 `+`、`$`
     /// 就会把 `1+2@`、`${x}@` 也当成邮箱。
-    fn looks_like_email_user(buf: &str) -> bool {
+    pub(crate) fn looks_like_email_user(buf: &str) -> bool {
         let mut chars = buf.chars();
         matches!(chars.next(), Some(c) if c.is_ascii_alphanumeric())
             && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))

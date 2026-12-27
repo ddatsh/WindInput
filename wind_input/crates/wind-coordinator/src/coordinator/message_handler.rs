@@ -1769,6 +1769,14 @@ impl MessageHandler for Coordinator {
             }
         }
 
+        // 〔K24b 邮箱用户名数字〕
+        // 码表方案里「缓冲非空、无候选」的死码正被当作邮箱用户名攒着（`clear_on_empty_max`
+        // 关着才攒得起来）：数字键随之入缓冲，而不是被数字选词 / 空码策略吃掉。
+        // 放在 K24 之后：z 引导的残余码先归目标模式；放在 K25 之前：要抢在数字选词臂前面。
+        if let Some(act) = self.email_username_digit(&mut state, data) {
+            return act;
+        }
+
         // 〔K25 默认按键臂〕
         match data.key_code {
             // Escape：取消整个组合（含已转换前缀），不上屏。实现收口在 `cancel_session`

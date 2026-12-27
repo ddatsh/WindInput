@@ -6417,6 +6417,9 @@ impl Coordinator {
     /// 缓冲里有没有经 [`Self::try_symbol_buffer_gate`] 进来的符号 —— 即「这一串还是不是
     /// 本方案的编码」。
     ///
+    /// 两个来源同域：配置的 `input.buffer_symbol_chars`，与邮箱用户名里的数字
+    /// （`handle_email::email_username_digit`，仅 `email_literal_digits_allowed` 成立时）。
+    ///
     /// 两个消费点必须同一个谓词，分家就会出现「候选空着但还在顶码」：
     /// 1. [`Self::update_candidates`]：是 ⇒ 不问引擎，候选空着（否则拼音引擎按合法前缀容错，
     ///    `sun-panel` 会顶着 `sun` 的候选）；
@@ -6425,15 +6428,18 @@ impl Coordinator {
     /// 判据落在字符上（见 [`Self::char_is_literal_symbol`]）而不是记「这一帧是谁放进来的」标志位：
     /// 缓冲会被退格、光标中插改写，来源标志迟早与内容对不上。
     pub(crate) fn buffer_has_literal_symbol(&self, state: &State) -> bool {
+        // 邮箱用户名的数字（`handle_email::email_username_digit`）与配置的入缓冲符号同域：它们都
+        // 让这串不再是本方案的编码。开关先单独问（它内部要取 `rt()`），别攥着 `rt()` 再取一次。
+        let email_digits = self.email_literal_digits_allowed();
         let bundle = self.rt();
         let set = &bundle.config.input.buffer_symbol_chars;
-        if set.is_empty() {
+        if set.is_empty() && !email_digits {
             return false;
         }
-        state
-            .input_buffer
-            .chars()
-            .any(|c| set.contains(c) && self.char_is_literal_symbol(c))
+        state.input_buffer.chars().any(|c| {
+            (set.contains(c) || (email_digits && c.is_ascii_digit()))
+                && self.char_is_literal_symbol(c)
+        })
     }
 
     /// 缓冲里的这个字符，是[`Self::try_symbol_buffer_gate`] 放进来的那一类吗。

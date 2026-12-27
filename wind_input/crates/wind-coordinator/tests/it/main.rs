@@ -59,6 +59,7 @@ mod dict_file_array_phrase;
 mod direct_aux_latency;
 mod draft_code_follows_typed_code;
 mod draft_recall_without_terminator;
+mod email_username_digits;
 mod emoji_real_upstream;
 mod english_auto_learn;
 mod english_block_word;
